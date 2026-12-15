@@ -37,6 +37,18 @@ class Admin(commands.Cog):
     def _deny(self, it):
         return not is_staff(it.user)
 
+    @app_commands.command(name="панели", description="Заново отправить и закрепить сообщения бота во всех каналах")
+    @app_commands.default_permissions(administrator=True)
+    async def panels(self, it: discord.Interaction):
+        if not is_owner(it.user):
+            return await it.response.send_message("Только для владельца.", ephemeral=True)
+        if builder.SETUP_LOCK.locked():
+            return await it.response.send_message("Настройка уже идёт, подождите.", ephemeral=True)
+        await it.response.defer(ephemeral=True, thinking=True)
+        async with builder.SETUP_LOCK:
+            await builder.repost_panels(it.guild)
+        await it.followup.send("Готово: сообщения бота заново отправлены и закреплены во всех каналах.", ephemeral=True)
+
     @app_commands.command(name="мут", description="Замутить участника")
     @app_commands.default_permissions(moderate_members=True)
     @app_commands.describe(минуты="На сколько минут", причина="Причина")

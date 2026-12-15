@@ -250,7 +250,39 @@ async def _post_panel(key: str, channel: discord.abc.Messageable, view, files: l
     store.data["panels"][key] = msg.id
     if pin:
         await _safe(msg.pin(), f"pin {key}")
+        await asyncio.sleep(1)
+        await drop_pin_notices(channel)
     return msg
+
+
+async def drop_pin_notices(channel):
+    try:
+        async for m in channel.history(limit=10):
+            if m.type == discord.MessageType.pins_add:
+                await _safe(m.delete(), "pin notice")
+    except discord.HTTPException:
+        pass
+
+
+async def repost_panels(guild: discord.Guild):
+    for key, mid in list(store.data["panels"].items()):
+        ch = _panel_channel(guild, key)
+        if ch:
+            try:
+                old = await ch.fetch_message(mid)
+                await old.delete()
+            except discord.HTTPException:
+                pass
+    store.data["panels"] = {}
+    await post_panels(guild)
+    await store.save()
+
+
+def _panel_channel(guild, key):
+    if ":" in key:
+        code, part = key.split(":", 1)
+        return store.project_channel(guild, code, part)
+    return store.channel(guild, key)
 
 
 def papply_view(guild) -> discord.ui.LayoutView:
@@ -298,7 +330,7 @@ async def post_project_panels(guild: discord.Guild, code: str):
     ch = lambda k: store.project_channel(guild, code, k)
     color = p["color"]
 
-    header = f"projects/{code}.jpg" if has_asset(f"projects/{code}.jpg") else "cards/news.jpg"
+    header = next((f for f in (f"projects/{code}_preview.jpg", f"projects/{code}.jpg") if has_asset(f)), "cards/news.jpg")
     v = make_card(color, [(B_MAIN, f"## {p['name']}\n**{p.get('title', '')}**\n\n{p.get('desc', '')}")],
                   image=Path(header).name)
     await _post_panel(f"{code}:news", ch("news"), v, [asset(header)])
@@ -370,14 +402,26 @@ async def clean_defaults(guild: discord.Guild):
             await _safe(cat.delete(reason="PERSONA: пустая стандартная категория"), f"delete cat {cat.name}")
 
 
+SETUP_LOCK = asyncio.Lock()
+
+
 async def run_setup(bot: discord.Client, guild: discord.Guild, report=None):
+    if SETUP_LOCK.locked():
+        if report:
+            await _safe(report("Настройка уже идёт, подождите."), "report")
+        return
+    async with SETUP_LOCK:
+        await _run_setup(bot, guild, report)
+
+
+async def _run_setup(bot: discord.Client, guild: discord.Guild, report=None):
     async def say(t):
         log.info(t)
         if report:
             await _safe(report(t), "report")
 
     if not guild.me.guild_permissions.administrator:
-        await say("Нужны права администратора: пригласите бота по ссылке из README.")
+        await say("Нужны права администратора: выдайте их роли бота.")
         return
 
     data_ch = await ensure_data_channel(guild)

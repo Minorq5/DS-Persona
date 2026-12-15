@@ -19,7 +19,7 @@ RANK_CHOICES = [app_commands.Choice(name=n, value=k) for k, n, _ in config.RANKS
 
 
 def header_file(code: str) -> str:
-    return f"projects/{code}.jpg" if has_asset(f"projects/{code}.jpg") else "cards/news.jpg"
+    return next((f for f in (f"projects/{code}_preview.jpg", f"projects/{code}.jpg") if has_asset(f)), "cards/news.jpg")
 
 
 async def project_autocomplete(it: discord.Interaction, current: str):

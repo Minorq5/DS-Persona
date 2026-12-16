@@ -9,9 +9,11 @@ SERVER_NAME = "PERSONA"
 ROLE_OWNER = "Владелец"
 ROLE_CURATOR = "Куратор"
 ROLE_GUEST = "Гость"
+ROLE_ACCESS = "Допуск"
 COLOR_OWNER = 0xF2F2F4
 COLOR_CURATOR = 0xB4B4BC
 COLOR_GUEST = 0x6A6A73
+COLOR_ACCESS = 0x8FA3B8
 
 RANKS = [("head", "Head", 4), ("cohead", "Co-Head", 3), ("senior", "Senior", 2), ("junior", "Junior", 1)]
 RANK_NAME = {k: n for k, n, _ in RANKS}
@@ -23,6 +25,8 @@ LEADS = ("head", "cohead")
 CAT_RECEPTION = "ПРИЁМНАЯ"
 CAT_GENERAL = "ОБЩЕЕ"
 CAT_ADMIN = "АДМИНИСТРАЦИЯ"
+CAT_ACCESS = "ДОПУСК"
+VC_ACCESS = ["Голосовой 1", "Голосовой 2"]
 
 CH_GUEST_APPLY = "заявка"
 CH_ANN = "объявления"

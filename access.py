@@ -54,6 +54,11 @@ def lead_projects(m: discord.Member) -> list[str]:
     return [code for code in store.data["projects"] if is_lead(m, code)]
 
 
+def has_access_role(m: discord.Member) -> bool:
+    r = store.role(m.guild, "access")
+    return bool(r and r in m.roles)
+
+
 def is_member(m: discord.Member) -> bool:
     if is_staff(m):
         return True

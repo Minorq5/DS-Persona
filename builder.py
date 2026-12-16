@@ -90,7 +90,9 @@ async def setup_server_roles(guild: discord.Guild):
                                 _read("roles/curator.png"))
     guest = await ensure_role(guild, config.ROLE_GUEST, config.COLOR_GUEST, discord.Permissions.none(),
                               _read("roles/guest.png"))
-    store.data["roles"].update(owner=owner.id, curator=curator.id, guest=guest.id)
+    access = await ensure_role(guild, config.ROLE_ACCESS, config.COLOR_ACCESS, discord.Permissions.none(),
+                               _read("roles/access.png"))
+    store.data["roles"].update(owner=owner.id, curator=curator.id, guest=guest.id, access=access.id)
     gowner = guild.owner or await guild.fetch_member(guild.owner_id)
     if gowner and owner not in gowner.roles and owner < guild.me.top_role:
         await _safe(gowner.add_roles(owner, reason="PERSONA: владелец сервера"), "give owner role")
@@ -101,6 +103,7 @@ async def order_roles(guild: discord.Guild):
     for code in store.data["projects"]:
         roles = store.project_roles(guild, code)
         order += [roles.get(k) for k, _, _ in config.RANKS]
+    order.append(store.role(guild, "access"))
     order.append(store.role(guild, "guest"))
     order = [r for r in order if r and r < guild.me.top_role]
     top = guild.me.top_role.position
@@ -121,7 +124,7 @@ async def setup_base_channels(guild: discord.Guild):
 
     rec_ow = {ev: PO(view_channel=True, send_messages=False, add_reactions=False, read_message_history=True,
                      create_public_threads=False, create_private_threads=False)}
-    for r in members:
+    for r in members + [x for x in [store.role(guild, "access")] if x]:
         rec_ow[r] = PO(view_channel=False)
     reception = await ensure_category(guild, config.CAT_RECEPTION, rec_ow)
     gapply = await ensure_text(guild, reception, config.CH_GUEST_APPLY, rec_ow,
@@ -142,7 +145,17 @@ async def setup_base_channels(guild: discord.Guild):
     vc1 = await ensure_voice(guild, general, config.VC_GENERAL, gen_ow)
     vc2 = await ensure_voice(guild, general, config.VC_MEETING, gen_ow)
 
+    acc_role = store.role(guild, "access")
+    acc_ow = {ev: PO(view_channel=False)}
+    for r in [acc_role, curator]:
+        if r:
+            acc_ow[r] = PO(view_channel=True, connect=True, speak=True, stream=True, use_voice_activation=True,
+                           send_messages=True, read_message_history=True)
+    access_cat = await ensure_category(guild, config.CAT_ACCESS, acc_ow)
+    acc_vcs = [await ensure_voice(guild, access_cat, name, acc_ow) for name in config.VC_ACCESS]
+
     store.data["channels"].update(
+        access_cat=access_cat.id, access_vc1=acc_vcs[0].id, access_vc2=acc_vcs[1].id,
         admin_cat=admin.id, guest_review=gr.id, logs=logs.id, data=data.id,
         reception_cat=reception.id, guest_apply=gapply.id,
         general_cat=general.id, ann=ann.id, papply=papply.id, vc_general=vc1.id, vc_meeting=vc2.id,
@@ -317,7 +330,8 @@ async def post_panels(guild: discord.Guild):
     await _post_panel("ann", g("ann"), v, [asset("panels/announcements.jpg")])
 
     v = make_card(config.C_BRAND, [(B_MAIN, "## Заявки гостей\nСюда приходят анкеты из приёмной. "
-                                            "«Принять» выдаёт роль «Гость» и открывает раздел «Общее».")],
+                                            "«Принять» — выбор роли: «Гость» открывает раздел «Общее», «Допуск» — только раздел «Допуск» "
+                                            "с двумя голосовыми каналами.")],
                   image="guest_application.jpg")
     await _post_panel("guest_review", g("guest_review"), v, [asset("cards/guest_application.jpg")])
 

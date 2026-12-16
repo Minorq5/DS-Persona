@@ -194,7 +194,8 @@ class Projects(commands.Cog):
         had = any(r.id in pids for r in before.roles)
         has = any(r.id in pids for r in after.roles)
         guest = store.role(after.guild, "guest")
-        if not guest or is_staff(after):
+        access = store.role(after.guild, "access")
+        if not guest or is_staff(after) or (access and access in after.roles and not has):
             return
         if had and not has and guest not in after.roles:
             await after.add_roles(guest, reason="Больше нет ролей в проектах")

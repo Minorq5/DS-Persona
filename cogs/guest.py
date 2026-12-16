@@ -101,16 +101,12 @@ class GuestDecision(ui.DynamicItem[ui.Button], template=r"persona:gapp:(?P<uid>\
         guild = it.guild
         member = guild.get_member(self.uid)
         if self.act == "acc":
-            guest = store.role(guild, "guest")
-            if member and guest:
-                await member.add_roles(guest, reason=f"Анкета принята: {it.user}")
-            await self._finish(it, "ok", "Принято", it.user.mention, None if member else "человек уже вышел с сервера")
-            if member:
-                papply = store.channel(guild, "papply")
-                await dm(member, make_card(config.C_OK, [(B_MAIN,
-                    f"## Добро пожаловать в {config.SERVER_NAME}\n"
-                    "Ваша анкета принята. Вам открыт раздел «Общее»: объявления, голосовые каналы и заявки в проекты.\n\n"
-                    f"Чтобы попасть в команду проекта, подайте заявку в {papply.mention if papply else '#заявки-на-проект'}.")]))
+            view = make_card(config.C_BRAND, [(B_MAIN, f"### Какую роль выдать?\n{member.mention if member else f'<@{self.uid}>'}\n\n"
+                                                       "**Гость** — раздел «Общее»: объявления, заявки в проекты, голосовые.\n"
+                                                       "**Допуск** — только раздел «Допуск» с двумя голосовыми каналами.")],
+                             rows=[[button("Гость", f"persona:grant:{self.uid}:guest:{it.message.id}", discord.ButtonStyle.success),
+                                    button("Допуск", f"persona:grant:{self.uid}:access:{it.message.id}", discord.ButtonStyle.primary)]])
+            return await it.response.send_message(view=view, ephemeral=True)
         else:
             async def done(mi: discord.Interaction, reason: str):
                 await self._finish(mi, "no", "Отклонено", mi.user.mention, f"Причина: {reason}" if reason else None)
@@ -122,14 +118,61 @@ class GuestDecision(ui.DynamicItem[ui.Button], template=r"persona:gapp:(?P<uid>\
             await it.response.send_modal(ReasonModal(done))
 
     async def _finish(self, it: discord.Interaction, kind: str, text: str, by: str, note: str | None):
-        if self.uid in store.data["pending_guest"]:
-            store.data["pending_guest"].remove(self.uid)
-        prof = store.data["guests"].get(str(self.uid))
-        if prof:
-            prof["status"] = "accepted" if kind == "ok" else "declined"
-        await store.save()
+        await close_application(self.uid, kind)
         view = rebuild(it.message, LAYOUT, accent_for(kind), {B_STATUS: status_line(kind, text, by, note)})
         await it.response.edit_message(view=view)
+
+
+async def close_application(uid: int, kind: str, role_key: str | None = None):
+    if uid in store.data["pending_guest"]:
+        store.data["pending_guest"].remove(uid)
+    prof = store.data["guests"].get(str(uid))
+    if prof:
+        prof["status"] = ("accepted" if kind == "ok" else "declined")
+        if role_key:
+            prof["role"] = role_key
+    await store.save()
+
+
+class GuestGrant(ui.DynamicItem[ui.Button], template=r"persona:grant:(?P<uid>\d+):(?P<role>guest|access):(?P<mid>\d+)"):
+    def __init__(self, uid: int, role: str, mid: int):
+        super().__init__(ui.Button(label=role, custom_id=f"persona:grant:{uid}:{role}:{mid}"))
+        self.uid, self.role, self.mid = uid, role, mid
+
+    @classmethod
+    async def from_custom_id(cls, it, item, match, /):
+        return cls(int(match["uid"]), match["role"], int(match["mid"]))
+
+    async def callback(self, it: discord.Interaction):
+        if not is_owner(it.user):
+            return await it.response.send_message("Решение по анкетам принимает только владелец.", ephemeral=True)
+        guild = it.guild
+        member = guild.get_member(self.uid)
+        role = store.role(guild, self.role)
+        other = store.role(guild, "access" if self.role == "guest" else "guest")
+        label = config.ROLE_GUEST if self.role == "guest" else config.ROLE_ACCESS
+        if member and role:
+            await member.add_roles(role, reason=f"Анкета принята ({label}): {it.user}")
+            if other and other in member.roles:
+                await member.remove_roles(other, reason="Смена роли по анкете")
+        review = store.channel(guild, "guest_review")
+        try:
+            card = await review.fetch_message(self.mid)
+            await card.edit(view=rebuild(card, LAYOUT, config.C_OK, {B_STATUS: status_line(
+                "ok", f"Принято · {label}", it.user.mention, None if member else "человек уже вышел с сервера")}))
+        except (discord.HTTPException, AttributeError):
+            pass
+        await close_application(self.uid, "ok", self.role)
+        await it.response.edit_message(view=make_card(config.C_OK, [(B_MAIN, f"Выдана роль **{label}**.")]))
+        if not member:
+            return
+        if self.role == "guest":
+            papply = store.channel(guild, "papply")
+            text = ("Ваша анкета принята. Вам открыт раздел «Общее»: объявления, голосовые каналы и заявки в проекты.\n\n"
+                    f"Чтобы попасть в команду проекта, подайте заявку в {papply.mention if papply else '#заявки-на-проект'}.")
+        else:
+            text = "Ваша анкета принята. Вам выдан **Допуск**: открыт раздел «Допуск» с голосовыми каналами."
+        await dm(member, make_card(config.C_OK, [(B_MAIN, f"## Добро пожаловать в {config.SERVER_NAME}\n{text}")]))
 
 
 class Guest(commands.Cog):
@@ -138,5 +181,5 @@ class Guest(commands.Cog):
 
 
 async def setup(bot: commands.Bot):
-    bot.add_dynamic_items(GuestApply, GuestDecision)
+    bot.add_dynamic_items(GuestApply, GuestDecision, GuestGrant)
     await bot.add_cog(Guest(bot))

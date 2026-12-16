@@ -416,6 +416,37 @@ async def clean_defaults(guild: discord.Guild):
             await _safe(cat.delete(reason="PERSONA: пустая стандартная категория"), f"delete cat {cat.name}")
 
 
+async def setup_access(guild: discord.Guild) -> list[str]:
+    done = []
+    role = await ensure_role(guild, config.ROLE_ACCESS, config.COLOR_ACCESS, discord.Permissions.none(),
+                             _read("roles/access.png"))
+    store.data["roles"]["access"] = role.id
+    done.append(f"роль {role.mention}")
+    guest = store.role(guild, "guest")
+    if guest and role < guild.me.top_role and guest.position + 1 < guild.me.top_role.position:
+        await _safe(role.edit(position=guest.position + 1), "access position")
+
+    ev = guild.default_role
+    curator = store.role(guild, "curator")
+    ow = {ev: PO(view_channel=False)}
+    for r in [role, curator]:
+        if r:
+            ow[r] = PO(view_channel=True, connect=True, speak=True, stream=True, use_voice_activation=True,
+                       send_messages=True, read_message_history=True)
+    cat = await ensure_category(guild, config.CAT_ACCESS, ow)
+    vcs = [await ensure_voice(guild, cat, name, ow) for name in config.VC_ACCESS]
+    store.data["channels"].update(access_cat=cat.id, access_vc1=vcs[0].id, access_vc2=vcs[1].id)
+    done.append(f"категория «{cat.name}» и каналы {', '.join(v.mention for v in vcs)}")
+
+    for key in ("reception_cat", "guest_apply"):
+        ch = store.channel(guild, key)
+        if ch:
+            await _safe(ch.set_permissions(role, view_channel=False, reason="PERSONA: допуск"), f"hide {key}")
+    done.append("приёмная скрыта для роли")
+    await store.save()
+    return done
+
+
 SETUP_LOCK = asyncio.Lock()
 
 
